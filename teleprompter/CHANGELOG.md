@@ -2,6 +2,10 @@
 
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 与 SemVer。
 
+## [0.28.4] - 2026-12-11
+
+> 已出 Android release 包，使用 **Android Debug 证书**签名（经明确决策，见 `docs/releases/0.28.4.md` 的「签名说明」）。产物归档在 `dist/`（未入 Git），SHA256 `3838b9c3…bdb015`。
+
 ## [Unreleased]
 
 ### Fixed
