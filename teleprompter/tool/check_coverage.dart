@@ -23,7 +23,7 @@ void main(List<String> args) {
       return;
     }
     records.addAll(
-      _parseLcov(file.readAsStringSync())
+      _parseLcov(file.readAsStringSync(), _groupOfLcovPath(path))
       // 生成代码不计入覆盖率（TESTING.md：生成代码不要求写测试）。
       .where((record) => !_isGenerated(record.path)),
     );
@@ -37,7 +37,7 @@ void main(List<String> args) {
 
   final groups = <String, List<_FileCoverage>>{};
   for (final record in records) {
-    groups.putIfAbsent(_groupOf(record.path), () => []).add(record);
+    groups.putIfAbsent(record.group, () => []).add(record);
   }
 
   var failed = false;
@@ -66,20 +66,27 @@ void main(List<String> args) {
 }
 
 /// 生成代码（如 `flutter gen-l10n` 产物）不参与覆盖率统计。
-bool _isGenerated(String path) =>
-    path.contains('/l10n/generated/') || path.contains('.g.dart');
+bool _isGenerated(String path) {
+  final normalized = path.replaceAll('\\', '/');
+  return normalized.contains('/l10n/generated/') ||
+      normalized.endsWith('.g.dart');
+}
 
 int _sum(List<_FileCoverage> records) =>
     records.fold<int>(0, (sum, record) => sum + record.linesFound);
 
-/// 从 SF 路径推断归属：`packages/core_alignment/...` 或 `apps/app/...`。
-String _groupOf(String path) {
-  final package = RegExp(r'packages/([^/]+)/').firstMatch(path);
-  if (package != null) return package.group(1)!;
-  return 'app';
+/// 从 lcov 文件所在路径推断归属包。
+///
+/// lcov 里的 `SF:` 是**相对各自包根**的路径（`lib/src/aligner.dart`），因此
+/// 不能从 `SF:` 推断归属，只能从 lcov 文件位置推断：
+/// `packages/core_alignment/coverage/lcov.info` → `core_alignment`。
+String _groupOfLcovPath(String lcovPath) {
+  final normalized = lcovPath.replaceAll('\\', '/');
+  final package = RegExp(r'packages/([^/]+)/').firstMatch(normalized);
+  return package != null ? package.group(1)! : 'app';
 }
 
-List<_FileCoverage> _parseLcov(String content) {
+List<_FileCoverage> _parseLcov(String content, String group) {
   final records = <_FileCoverage>[];
   String? path;
   var found = 0;
@@ -96,7 +103,12 @@ List<_FileCoverage> _parseLcov(String content) {
     } else if (line == 'end_of_record') {
       if (path != null) {
         records.add(
-          _FileCoverage(path: path, linesFound: found, linesHit: hit),
+          _FileCoverage(
+            path: path,
+            group: group,
+            linesFound: found,
+            linesHit: hit,
+          ),
         );
       }
       path = null;
@@ -134,11 +146,15 @@ List<String>? _listArg(List<String> args, String name) {
 class _FileCoverage {
   const _FileCoverage({
     required this.path,
+    required this.group,
     required this.linesFound,
     required this.linesHit,
   });
 
   final String path;
+
+  /// 归属包（`core_alignment` / `app` 等），由 lcov 文件位置推断。
+  final String group;
   final int linesFound;
   final int linesHit;
 }

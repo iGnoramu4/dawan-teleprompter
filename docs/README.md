@@ -1,6 +1,6 @@
 # 大皖提词器项目 · 文档索引
 
-> 适用版本：v1.5 ｜ 最后更新：2026-11-12 ｜ 维护者：TL
+> 适用版本：v1.5 ｜ 最后更新：2026-12-10 ｜ 维护者：TL
 > 本目录是**唯一规范来源**。计划文档负责"做什么、什么时候做"，本目录负责"怎么做、怎么检查"。
 
 ## 1. 新人阅读顺序（约 2 小时）
@@ -42,6 +42,8 @@
 | | [records/20261109-reading-band-stage-b.md](./testing/records/20261109-reading-band-stage-b.md) | 阅读页固定阅读带（阶段 B）：篇尾停止/循环、early arm、重排热替换与 300 ms 验收 | QA |
 | | [records/20261109-reading-band-stage-c.md](./testing/records/20261109-reading-band-stage-c.md) | 阅读页固定阅读带（阶段 C）：悬浮窗窗口化迁移、外接屏 bandRatio、遥控 v2 兼容 | QA |
 | | [records/20261110-paragraph-text-model.md](./testing/records/20261110-paragraph-text-model.md) | 段落化文本与坐标迁移、开发音频入口、功能栏隐藏：实测通过 / 仅接入未验证 | QA |
+| | [records/20261210-voice-follow-jump-fix.md](./testing/records/20261210-voice-follow-jump-fix.md) | 语音跟随「跳读」根因修复：修复前取证、修复内容、三场景真机复测对照与残留风险 | ALG/FE |
+| | [records/20261210-voice-follow-reliability.md](./testing/records/20261210-voice-follow-reliability.md) | 语音跟随可靠性扩展矩阵：误触发防护、噪声阶梯、语速/停顿/跳读、重复短语台本对照实验与四类新失效模式取证 | QA |
 | `docs/api/` | [remote-protocol.md](./api/remote-protocol.md) | 局域网遥控 WebSocket 协议 v3：配对、消息、坐标语义、版本兼容与迁移路径 | FE |
 | | [display-channel.md](./api/display-channel.md) | 外接显示通道 `tps/display` 契约（E7-1，视觉行坐标） | FE |
 | | [recording-timeline.md](./api/recording-timeline.md) | 录制产物契约：WAV 参数、`timeline.json` v2（段落 + 字符）、插值与 SRT 规则 | FE |
@@ -61,12 +63,14 @@
 | | [20261111-icon-workbuddy.md](./design/20261111-icon-workbuddy.md) | 图标方向 R5：拆解 Workbuddy 官方图标语言后重做的三个方向、色相决策与 24/32/48 px 判读（**已否决，未采用**） | FE |
 | | [20261106-overlay-window.md](./design/20261106-overlay-window.md) | Android 系统级悬浮提词：权限流程、跨引擎数据流、尺寸与位置记忆 | FE |
 | | [20261106-recording-timeline.md](./design/20261106-recording-timeline.md) | 录制/时间轴/复盘的数据流、取舍、失败路径与回滚 | FE |
+| | [20261210-voice-follow-jump-plan.md](./design/20261210-voice-follow-jump-plan.md) | 语音跟随「自动跳读」根因定位、取证插桩（已完成）与分阶段修复方案（**接替执行用**） | ALG/FE |
 | `docs/ops/` | [diagnostics.md](./ops/diagnostics.md) | 诊断包导出内容、日志字段与排查流程（M2） | FE |
 | | [release-runbook.md](./ops/release-runbook.md) | 三端构建、签名/公证、发布与回滚步骤（M3） | TL |
 | | [handover.md](./ops/handover.md) | 交接文档：项目现状、代码结构、关键决策、质量门禁、未验证项、踩坑与待办 | 全员 |
 | `docs/releases/` | [README.md](./releases/README.md) | 发布说明命名、归档规则与版本索引 | TL |
 | | [0.17.0.md](./releases/0.17.0.md) | 0.17.0 内测发布说明 | TL |
 | | [release-checklist.md](./releases/release-checklist.md) | 发布前逐项检查清单与证据要求 | TL/QA |
+| | [0.28.4.md](./releases/0.28.4.md) | 0.28.4 开发收尾说明：重复短语双通道判重闸、整行跟随及时性、构建环境修复、已知问题与下一轮计划（**尚未出 release 包**） | TL |
 | `docs/help/` | [user-guide.md](./help/user-guide.md) | 用户手册：导入、阅读、跟随、遥控、录制与导出 | FE/UI |
 | | [faq.md](./help/faq.md) | 常见问题与降级说明 | FE/UI |
 | | [package-rename.md](./help/package-rename.md) | 包名变更：全新安装与旧数据不迁移说明 | TL |

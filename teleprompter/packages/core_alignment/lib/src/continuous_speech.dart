@@ -24,7 +24,10 @@ class ContinuousSpeechMonitor {
   });
 
   /// 是否启用自适应（关闭时 [relaxed] 恒为 false，用于对照实验）。
-  final bool enabled;
+  ///
+  /// 运行中可切换：最严格/严格档必须关闭自适应放宽，否则「用户选最严格」会被
+  /// 连续朗读检测重新放宽（R5）。
+  bool enabled;
 
   /// 进入放宽态所需的连续合格更新次数。
   final int enterStreak;
@@ -97,6 +100,19 @@ class ContinuousSpeechMonitor {
     if (!enabled || !_relaxed) return;
     final last = _lastAt;
     if (last == null || at.difference(last) > exitSilence) _exit();
+  }
+
+  /// 清空全部累计（开始跟随 / 暂停恢复 / 循环回篇首 / 手动跳行时调用）。
+  ///
+  /// 上一轮的推进记录与放宽态不能带到下一轮：否则新一轮第一帧就可能因为
+  /// 旧记录直接进入放宽态（闸门阈值 −0.08、弱命中次数 −1）。
+  void reset() {
+    _lastAt = null;
+    _goodStreak = 0;
+    _lowStreak = 0;
+    _lastLine = 0;
+    _advances.clear();
+    _relaxed = false;
   }
 
   int _advanceCount() => _advances.fold(0, (sum, item) => sum + item.$2);

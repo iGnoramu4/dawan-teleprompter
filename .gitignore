@@ -64,3 +64,6 @@ teleprompter/eval/audio/
 teleprompter/tool/out/
 teleprompter/tool/**/build/
 /tmp/
+
+# 手工测试语料（音频不入库，见 docs/testing/TESTING.md §4）
+/测试语料/

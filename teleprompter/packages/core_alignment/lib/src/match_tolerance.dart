@@ -36,6 +36,7 @@ class MatchProfile {
     required this.lookAheadLines,
     required this.acceptFloor,
     required this.recoverConfidence,
+    this.leapConfidence = 0.6,
   });
 
   /// 档位枚举。
@@ -65,6 +66,11 @@ class MatchProfile {
   /// 退出降级态所需置信度（`AlignTracker.recoverConfidence`）。
   final double recoverConfidence;
 
+  /// 单次跨行（>1 行）所需的原始置信度（`AlignTracker.leapConfidence`）。
+  ///
+  /// 之前是全局常量 0.6，不随档位变化：最严格档也按 0.6 放行跨行。
+  final double leapConfidence;
+
   /// 最谨慎档参数：单次最多前进 1 行，弱命中需连续 3 次。
   static const MatchProfile veryStrictProfile = MatchProfile(
     tolerance: MatchTolerance.veryStrict,
@@ -76,6 +82,7 @@ class MatchProfile {
     lookAheadLines: 1,
     acceptFloor: 0.38,
     recoverConfidence: 0.68,
+    leapConfidence: 0.85,
   );
 
   /// 严格档参数。
@@ -89,6 +96,7 @@ class MatchProfile {
     lookAheadLines: 2,
     acceptFloor: 0.30,
     recoverConfidence: 0.60,
+    leapConfidence: 0.75,
   );
 
   /// 标准档参数（历史默认值）。
@@ -102,6 +110,7 @@ class MatchProfile {
     lookAheadLines: 3,
     acceptFloor: 0.20,
     recoverConfidence: 0.50,
+    leapConfidence: 0.60,
   );
 
   /// 宽松档参数。
@@ -118,6 +127,7 @@ class MatchProfile {
     lookAheadLines: 4,
     acceptFloor: 0.12,
     recoverConfidence: 0.40,
+    leapConfidence: 0.50,
   );
 
   /// 最宽松档参数（跳读距离仍固定不超过 3 行）。
@@ -131,6 +141,7 @@ class MatchProfile {
     lookAheadLines: 5,
     acceptFloor: 0.06,
     recoverConfidence: 0.30,
+    leapConfidence: 0.45,
   );
 
   /// 按档位取参数。

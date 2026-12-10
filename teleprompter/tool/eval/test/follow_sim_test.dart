@@ -76,9 +76,12 @@ void main() {
     ];
     final sim = FollowSimulator(lines: jumps);
     // 每 3 秒一条高置信「前进 3 行」的证据：单次都合法，累计必须被拦。
+    // 窗口起点是「上一条更新推进前」的阅读位置（与真机同序），因此第一次跳到
+    // 第 3 行后，第二条证据打不到（第 6 行在预筛范围之外），第三条才被预算夹回。
     sim.onAsr(audioMs: 1000, text: jumps[3], isFinal: true);
     sim.onAsr(audioMs: 4000, text: jumps[6], isFinal: true);
-    sim.onAsr(audioMs: 7000, text: jumps[9], isFinal: true);
+    sim.onAsr(audioMs: 7000, text: jumps[6], isFinal: true);
+    sim.onAsr(audioMs: 10000, text: jumps[6], isFinal: true);
 
     expect(sim.line, 5, reason: '10 秒内跳行累计 3 行后只允许逐行，不能冲到 9');
     final crossLine = sim.events.where((e) => e.line > 0).toList();

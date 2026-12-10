@@ -52,11 +52,35 @@ void main() {
       final second = engine.align(_phrase, currentLine: 0)!;
       expect(second.matched, isFalse);
 
+      // 第 3 次达到 reanchorAfterMisses，触发第一次重锚尝试：即使置信度
+      // ≥0.8 也不得单次确认（R14/D1），只给建议行、不移动锚点。
       final third = engine.align(_phrase, currentLine: 0)!;
-      expect(third.matched, isTrue);
-      expect(third.reanchored, isTrue);
-      expect(third.anchorLine, 1);
-      expect(third.confidence, greaterThanOrEqualTo(0.8));
+      expect(third.matched, isFalse);
+      expect(third.reanchored, isFalse);
+      expect(third.anchorLine, 0);
+      expect(third.suggestedLine, 1);
+
+      // 同一落点连续第二次才确认。
+      final fourth = engine.align(_phrase, currentLine: 0)!;
+      expect(fourth.matched, isTrue);
+      expect(fourth.reanchored, isTrue);
+      expect(fourth.anchorLine, 1);
+      expect(fourth.confidence, greaterThanOrEqualTo(0.8));
+    });
+
+    test('单次高置信不得直接确认重锚（重复短语防线）', () {
+      final engine = AlignEngine(_longLineIndex());
+      // 先喂 reanchorAfterMisses-1 次：只累计未命中，不触发重锚。
+      for (var i = 0; i < AlignEngine.reanchorAfterMisses - 1; i++) {
+        engine.align(_phrase, currentLine: 0);
+      }
+      // 这一条让 missStreak 达到阈值，触发**第一次**重锚尝试：
+      // 即使置信度 ≥0.8 也不得单次确认，只给建议行。
+      final once = engine.align(_phrase, currentLine: 0)!;
+      expect(once.matched, isFalse, reason: '单次高置信不得移动锚点');
+      expect(once.reanchored, isFalse);
+      expect(once.anchorLine, 0);
+      expect(once.suggestedLine, 1);
     });
 
     test('重锚落点超过当前行 +3 时只给建议行，不改变位置', () {

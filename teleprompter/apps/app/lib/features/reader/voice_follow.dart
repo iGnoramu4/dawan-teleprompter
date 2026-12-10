@@ -44,16 +44,16 @@ class VoiceFollowSession {
     AsrModelSpec modelSpec = AsrModelSpec.zh14mInt8,
     ModelInstallFn? installModel,
     this.onHealth,
+    this.diagnostics = false,
   })  : _profile = profile,
         _tuning = tuning,
         _audioConfig = audioConfig,
         _modelSpec = modelSpec,
+        _diagnostics = diagnostics,
         _installModel = installModel ?? ModelInstaller.ensure,
-        _aligner = AlignEngine(
-          index,
-          lookAheadLines: profile.lookAheadLines,
-          minScore: profile.weakConfidence,
-        );
+        _aligner = AlignEngine.fromProfile(index, profile) {
+    _aligner.diagnostics = diagnostics;
+  }
 
   /// 当前台本索引（重排后可整体替换）。
   ScriptIndex index;
@@ -71,14 +71,36 @@ class VoiceFollowSession {
   /// 健康度变化回调：阅读页据此展示与「未收音」区分开的角标文案。
   final void Function(VoiceHealth health)? onHealth;
 
+  /// 是否打开对齐取证字段（默认关闭；只影响日志可观测性，不改判定）。
+  final bool diagnostics;
+
+  /// 对齐器当前分句起点 token（取证用；未建立时为 -1）。
+  int get alignerUtteranceStartToken => _aligner.utteranceStartToken;
+
+  /// 对齐器连续未命中次数（取证用）。
+  int get alignerMissStreak => _aligner.missStreak;
+
+  /// 对齐器重定位冷却剩余命中数（取证用）。
+  int get alignerReanchorCooldown => _aligner.reanchorCooldown;
+
   void _status(String text) => onStatus?.call(text);
 
-  final MatchProfile _profile;
+  MatchProfile _profile;
   final AsrTuning _tuning;
   final AudioCaptureConfig _audioConfig;
   final AsrModelSpec _modelSpec;
   final ModelInstallFn _installModel;
+  final bool _diagnostics;
   AlignEngine _aligner;
+
+  /// 运行中切换匹配档位：只改对齐器阈值，不重开麦克风、不重建引擎。
+  ///
+  /// 之前档位只在会话创建时传给对齐器，运行中切档后对齐器的窗口范围与接管
+  /// 阈值仍停在旧档位，「最严格档」因此只在闸门生效（R5）。
+  void applyProfile(MatchProfile profile) {
+    _profile = profile;
+    _aligner.applyProfile(profile);
+  }
 
   /// 最近一次对齐索引热替换耗时（阶段 B 验收用）。
   Duration lastAlignRestart = Duration.zero;
@@ -122,11 +144,8 @@ class VoiceFollowSession {
     final watch = Stopwatch()..start();
     this.index = index;
     this.tracker = tracker;
-    _aligner = AlignEngine(
-      index,
-      lookAheadLines: _profile.lookAheadLines,
-      minScore: _profile.weakConfidence,
-    );
+    _aligner = AlignEngine.fromProfile(index, _profile)
+      ..diagnostics = _diagnostics;
     watch.stop();
     lastAlignRestart = watch.elapsed;
   }
@@ -375,6 +394,13 @@ class VoiceFollowSession {
       'pending': align.pending,
       'suggestedLine': align.suggestedLine,
       'isFinal': align.isFinal,
+      'src': align.source.name,
+      'textSyl': align.textSyllables,
+      'winStart': align.windowStartToken,
+      'firstTok': align.firstHitToken,
+      'firstTextIdx': align.firstHitTextIndex,
+      'miss': _aligner.missStreak,
+      'cool': _aligner.reanchorCooldown,
     });
   }
 

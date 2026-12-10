@@ -101,6 +101,10 @@ class ScrollEvent {
     required this.charOffset,
     required this.confidence,
     required this.reason,
+    this.channel = '',
+    this.clamped = false,
+    this.rows = 0,
+    this.spanLength = 0,
   });
 
   final int audioMs;
@@ -108,8 +112,22 @@ class ScrollEvent {
   final int charOffset;
   final double confidence;
 
-  /// `same_line` / `line_step` / `early_arm`。
+  /// 历史评测口径的通道名：`same_line` / `line_step` / `line_coverage` /
+  /// `early_arm` / `reanchor`（`metrics.dart` / `run_set.dart` 依赖）。
   final String reason;
+
+  /// 真机 `reader_page._advanceTo` 的通道名：`gate` / `coverage` /
+  /// `early_arm` / `reanchor` / `same_line`。
+  final String channel;
+
+  /// 是否被 10 秒跳行预算夹过（通道希望的行 != 实际落点行）。
+  final bool clamped;
+
+  /// 本次实际前进行数（分析跳读按 `rows > 0` 过滤）。
+  final int rows;
+
+  /// 本次证据的跨度（音节数）。
+  final int spanLength;
 }
 
 /// 统计量的简单封装。

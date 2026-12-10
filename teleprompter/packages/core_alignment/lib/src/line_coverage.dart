@@ -62,6 +62,19 @@ class LineCoverageTracker {
   /// 最远命中位置下限：最后一击必须落在本行 60% 之后。
   static const double minFarthestRatio = 0.6;
 
+  /// 判定为「已读到行尾」的最远命中位置。
+  ///
+  /// 命中在行内单调前进（每步最多跳 [skipWindow] 个音节），能走到行尾说明
+  /// 朗读确实覆盖了整行，而不是零散同音凑出来的。取 0.9：无关语音实测上界
+  /// 0.56，真读普遍 1.00，0.9 落在两者之间且偏向真读一侧。
+  static const double tailFarthestRatio = 0.9;
+
+  /// 已读到行尾时要求的覆盖率。
+  ///
+  /// 低于 [requiredCoverage] 的常规门槛：行尾本身就是强证据，此时覆盖率只
+  /// 作「确实读了不少」的兜底，避免噪声下识别错误把整行覆盖通道整个关掉。
+  static const double tailCoverage = 0.35;
+
   /// 按行长分档的覆盖率门槛。
   ///
   /// 短行（≤5 音节）一个字的权重太大，要求 90%；长行允许 35% 的漏读。
@@ -131,7 +144,18 @@ class LineCoverageTracker {
   /// 当前行是否达到放行条件。
   bool allowsAdvance(LineCoverage value) {
     if (value.total == 0 || value.matched < minMatched) return false;
-    return value.ratio >= requiredCoverage(value.total) &&
-        value.farthestRatio >= minFarthestRatio;
+    if (value.farthestRatio < minFarthestRatio) return false;
+    // 读到行尾时放宽覆盖率：噪声下识别错误会让覆盖率掉到 0.4–0.5（真机 0 dB
+    // 实测最高 0.49、5 dB 0.83），而长行要求 0.65，整行覆盖通道因此从不放行，
+    // 明明已经读到行尾却只能等闸门弱命中累计（weakHitsRequired）慢慢推。
+    //
+    // 安全性依据（真机对照）：无关语音的 farthestRatio 上界只有 0.56
+    // （r1_post 0.56 / r1_reanchor_repeat 0.36 / r4_reread_post 0.02），
+    // 真读普遍到 1.00——两者在「最远命中位置」上分离得很干净，因此行尾
+    // 区间可以安全地只要求较低覆盖率。
+    final required = value.farthestRatio >= tailFarthestRatio
+        ? tailCoverage
+        : requiredCoverage(value.total);
+    return value.ratio >= required;
   }
 }

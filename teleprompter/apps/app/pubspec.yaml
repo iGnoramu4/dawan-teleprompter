@@ -1,7 +1,7 @@
 name: teleprompter
 description: "大皖提词器：台本滚动 + 离线语音跟随。"
 publish_to: 'none'
-version: 0.28.3+2037
+version: 0.28.4+2038
 
 environment:
   sdk: ^3.6.0

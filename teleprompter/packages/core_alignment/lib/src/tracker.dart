@@ -64,6 +64,7 @@ class AlignTracker {
       weakConfidence: profile.weakConfidence,
       acceptFloor: profile.acceptFloor,
       recoverConfidence: profile.recoverConfidence,
+      leapConfidence: profile.leapConfidence,
     );
   }
 
@@ -88,6 +89,7 @@ class AlignTracker {
     weakConfidence = profile.weakConfidence;
     acceptFloor = profile.acceptFloor;
     recoverConfidence = profile.recoverConfidence;
+    leapConfidence = profile.leapConfidence;
   }
 
   /// 总行数。

@@ -242,6 +242,7 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
       MatchProfile.of(_settings.matchTolerance),
     );
     _coverage = LineCoverageTracker(_index);
+    _syncAdaptiveGate(MatchProfile.of(_settings.matchTolerance));
     _ticker = createTicker(_onTick)..start();
     WidgetsBinding.instance.addObserver(this);
     SchedulerBinding.instance.addTimingsCallback(_onFrameTimings);
@@ -362,6 +363,12 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
       final profile = MatchProfile.of(_settings.matchTolerance);
       _lineGate = LineStepGate.fromProfile(profile);
       _tracker.applyProfile(profile);
+      // early arm 必须按档位重建：只在 initState 用默认档创建时，严格档的
+      // 「关闭 early arm」永远不生效（R3）。
+      _earlyArm = EarlyArmDetector.fromProfile(_index, profile);
+      // 对齐器的窗口范围与接管阈值也要跟着档位走（R5）。
+      _session?.applyProfile(profile);
+      _syncAdaptiveGate(profile);
     }
     if (previous.latencyCompensation != _settings.latencyCompensation) {
       _resetLatencyCompensation();
@@ -1136,10 +1143,16 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
   }
 
   /// 复位语音推进与篇尾状态（开始 / 恢复 / 循环）。
+  ///
+  /// 覆盖率、累计跳行预算与连续朗读监测必须一起清零：上一轮残留的覆盖率会让
+  /// 新一轮第一帧就放行，残留的放宽态会把闸门阈值下调（R5）。
   void _resetFollowState() {
     _tracker.forceLine(_anchor);
     _lineGate.reset();
     _earlyArm?.reset();
+    _coverage.reset();
+    _jumpBudget.reset();
+    _speechMonitor.reset();
     _endRestMs = 0;
   }
 
@@ -1163,6 +1176,7 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
     _coverage.reset();
     _earlyArm?.reset();
     _jumpBudget.reset();
+    _speechMonitor.reset();
   }
 
   /// 内容坐标偏移：垂直镜像时把「行 0 走进阅读带」换算到镜像后的坐标。
@@ -1204,10 +1218,22 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
   final AutoAdvanceBudget _jumpBudget = AutoAdvanceBudget();
 
   /// 语音推进（闸门或 early arm）统一入口：更新锚点并设置视觉行目标。
-  void _advanceTo(int line, int charOffset) {
+  ///
+  /// [channel] 标注本次推进由哪条通道发起（gate / coverage / early_arm /
+  /// reanchor / same_line / smooth），[confidence] 与 [spanLength] 是本次证据
+  /// 强度，仅用于取证日志，不参与任何判定。
+  void _advanceTo(
+    int line,
+    int charOffset, {
+    required String channel,
+    double confidence = 0,
+    int spanLength = 0,
+  }) {
     final snapshot = _snapshot;
     if (snapshot == null || snapshot.rowCount == 0) return;
     final raw = line.clamp(0, _script.lines.length - 1).toInt();
+    final fromLine = _anchor;
+    final fromChar = _anchorChar;
     // 所有自动推进（对齐/闸门/覆盖率/early arm/重锚）都经过这里，
     // 累计跳行上限也只在这里夹一次，避免各通道叠加绕过。
     final target = _jumpBudget.limit(
@@ -1222,6 +1248,19 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
     // 回退只允许用户显式跳行或时间轴拖动。
     if (target < _anchor) return;
     if (target == _anchor && offset < _anchorChar) return;
+    // 取证：每一条真正生效的推进都留痕（行号/字符/通道/是否被预算夹过）。
+    AppLog.instance.event('voice', 'advance', {
+      'ch': channel,
+      'from': fromLine,
+      'to': target,
+      'raw': raw,
+      'fromChar': fromChar,
+      'toChar': offset,
+      'rows': target - fromLine,
+      'clamped': target != raw,
+      'conf': _round(confidence),
+      'span': spanLength,
+    });
     final row = snapshot.rowForChar(target, offset);
     final rowChanged = row != snapshot.rowForChar(_anchor, _anchorChar);
     if (target != _anchor || offset != _anchorChar) {
@@ -2354,6 +2393,7 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
     _earlyArm?.reset();
     _coverage.reset();
     _jumpBudget.reset();
+    _speechMonitor.reset();
     setState(() {
       _anchor = target;
       _anchorChar = offset;
@@ -2633,6 +2673,7 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
       onUpdate: _onVoiceUpdate,
       onError: _showError,
       onHealth: _onVoiceHealth,
+      diagnostics: devVoiceDiagEnabled,
     );
     _session = session;
     _loopTimer?.cancel();
@@ -2640,9 +2681,7 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
     _finished = false;
     _endRestMs = 0;
     _tracker.reset();
-    _tracker.forceLine(_anchor);
-    _lineGate.reset();
-    _earlyArm?.reset();
+    _resetFollowState();
     setState(() {
       _voiceOn = true;
       _started = true;
@@ -2660,6 +2699,8 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
     _pushOverlayState();
     AppLog.instance.event('voice', 'mic_start', {
       'script': widget.document.id,
+      'model': session.modelSpec.id,
+      'tol': _settings.matchTolerance.name,
       ...lab.toJson(),
     });
     try {
@@ -2710,6 +2751,7 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
       onUpdate: _onVoiceUpdate,
       onError: _showError,
       onHealth: _onVoiceHealth,
+      diagnostics: devVoiceDiagEnabled,
     );
     _session = session;
     _loopTimer?.cancel();
@@ -2717,9 +2759,7 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
     _finished = false;
     _endRestMs = 0;
     _tracker.reset();
-    _tracker.forceLine(_anchor);
-    _lineGate.reset();
-    _earlyArm?.reset();
+    _resetFollowState();
     setState(() {
       _voiceOn = true;
       _started = true;
@@ -2780,7 +2820,7 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
       });
       _pushOverlayState();
     }
-    _lineGate.reset();
+    _resetFollowState();
     _follower.freeze();
     await session?.dispose();
     await PlatformBridge.stopVoiceService();
@@ -2798,6 +2838,29 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
     _pushOverlayState();
   }
 
+  /// 按档位同步自适应放宽开关：最严格/严格档必须关闭（R5）。
+  ///
+  /// 「用户选最严格」不能被连续朗读检测重新放宽（闸门阈值 −0.08、弱命中次数 −1）。
+  void _syncAdaptiveGate(MatchProfile profile) {
+    final strict = profile.tolerance == MatchTolerance.veryStrict ||
+        profile.tolerance == MatchTolerance.strict;
+    _speechMonitor.enabled = !strict;
+    if (strict && _lineGate.relaxed) {
+      _lineGate.relaxed = false;
+    }
+  }
+
+  /// 本次证据允许的单次跨行上限：档位上限与证据强度上限取小（P1-1）。
+  ///
+  /// 之前只有闸门尊重档位，覆盖率 / 重锚 / early arm / 平滑模式都能绕过
+  /// `profile.maxLeap` 直接按全局 3 行上限推进。
+  int _leapCap(int spanLength, double confidence) {
+    final profileMax = MatchProfile.of(_settings.matchTolerance).maxLeap;
+    final evidence =
+        leapCapForEvidence(spanLength: spanLength, confidence: confidence);
+    return profileMax < evidence ? profileMax : evidence;
+  }
+
   void _onVoiceUpdate(VoiceFollowUpdate update) {
     if (!mounted) return;
     final now = DateTime.now().millisecondsSinceEpoch;
@@ -2813,7 +2876,9 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
       _speechMonitor.onUpdate(
         at: DateTime.fromMillisecondsSinceEpoch(now),
         confidence: update.align.confidence,
-        line: update.tracker.line,
+        // 用**页面锚点**统计推进：跟踪器会独立棘轮超前于页面锚点，用它统计
+        // 会更容易进入放宽态（R5）。
+        line: _anchor,
       );
     }
     _applyAdaptiveGate(now);
@@ -2853,6 +2918,27 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
       'final': update.asr.isFinal,
       'started': _started,
       'paused': _paused,
+      // 取证字段：锚点是怎么落到这里的（不记录识别原文）。
+      'src': update.align.source.name,
+      'textSyl': update.align.textSyllables,
+      'winStart': update.align.windowStartToken,
+      'anchorTok': update.align.anchorToken,
+      'anchorDist': update.align.anchorToken < 0
+          ? -1
+          : update.align.anchorToken - update.align.windowStartToken,
+      'firstTok': update.align.firstHitToken,
+      'firstHitOff': update.align.firstHitToken < 0
+          ? -1
+          : update.align.firstHitToken - update.align.windowStartToken,
+      'firstTextIdx': update.align.firstHitTextIndex,
+      'run': update.align.matchRun,
+      'arun': update.align.anchorRun,
+      'uttStart': _session?.alignerUtteranceStartToken ?? -1,
+      'miss': _session?.alignerMissStreak ?? -1,
+      'cool': _session?.alignerReanchorCooldown ?? -1,
+      'tol': _settings.matchTolerance.name,
+      'relaxed': _lineGate.relaxed,
+      'lineStep': _settings.lineStepFollow,
     });
     // 展示与跟随解耦：无论是否对齐成功，置信度与心跳都照常刷新，
     // 对不上台本时只冻结滚行。
@@ -2874,11 +2960,7 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
     if (update.align.reanchored) {
       final target = math.min(
         alignLine,
-        _anchor +
-            leapCapForEvidence(
-              spanLength: update.align.spanLength,
-              confidence: update.align.confidence,
-            ),
+        _anchor + _leapCap(update.align.spanLength, update.align.confidence),
       );
       AppLog.instance.event('voice', 'align_reanchor', {
         'from': _anchor,
@@ -2888,7 +2970,13 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
       _lineGate.reset();
       _coverage.reset();
       _earlyArm?.reset();
-      _advanceTo(target, target == alignLine ? alignChar : 0);
+      _advanceTo(
+        target,
+        target == alignLine ? alignChar : 0,
+        channel: 'reanchor',
+        confidence: update.align.confidence,
+        spanLength: update.align.spanLength,
+      );
       return;
     }
 
@@ -2896,8 +2984,18 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
       final spoken = const Normalizer().normalize(update.partial);
       // 同一行内：字符级锚点只用于滚动位置/坐标，不作为跨行放行条件。
       if (alignLine == _anchor) {
-        if (alignChar > _anchorChar) {
-          _advanceTo(_anchor, alignChar);
+        // 行内字符推进也必须过档位弱命中阈值：噪声里的低置信对齐（真机
+        // run5：置信度 0.18、跨度 37 音节）曾把行内锚点一次推走 41 个字。
+        if (alignChar > _anchorChar &&
+            update.align.confidence >=
+                MatchProfile.of(_settings.matchTolerance).weakConfidence) {
+          _advanceTo(
+            _anchor,
+            alignChar,
+            channel: 'same_line',
+            confidence: update.align.confidence,
+            spanLength: update.align.spanLength,
+          );
         }
         // 行级覆盖只在行内记账，不在行内滚行：句末停顿里滚行属于抢行。
         _coverage.update(_anchor, spoken);
@@ -2908,18 +3006,16 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
       // 前置条件是「对齐已跨到别的行」（说明音频里已经有下一行的读音），
       // 因此不会在句末静音里靠累积覆盖提前滚行（静音守线）。
       final cover = _coverage.update(_anchor, spoken);
-      final weakConfidence =
-          MatchProfile.of(_settings.matchTolerance).weakConfidence;
+      final profile = MatchProfile.of(_settings.matchTolerance);
+      final weakConfidence = profile.weakConfidence;
+      // 覆盖率通道必须过档位**强命中**阈值：只过弱命中阈值等于绕过闸门，
+      // 最严格档（maxLeap=1 / confirm=0.78）会被整行覆盖直接跨行（R2）。
       if (_anchor + 1 < _script.lines.length &&
-          update.align.confidence >= weakConfidence &&
+          update.align.confidence >= profile.confirmConfidence &&
           _coverage.allowsAdvance(cover)) {
         final target = math.min(
           alignLine,
-          _anchor +
-              leapCapForEvidence(
-                spanLength: update.align.spanLength,
-                confidence: update.align.confidence,
-              ),
+          _anchor + _leapCap(update.align.spanLength, update.align.confidence),
         );
         AppLog.instance.event('voice', 'line_coverage', {
           'from': _anchor,
@@ -2927,7 +3023,13 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
           'ratio': _round(cover.ratio),
           'farthest': _round(cover.farthestRatio),
         });
-        _advanceTo(target, target == alignLine ? alignChar : 0);
+        _advanceTo(
+          target,
+          target == alignLine ? alignChar : 0,
+          channel: 'coverage',
+          confidence: update.align.confidence,
+          spanLength: update.align.spanLength,
+        );
         return;
       }
       final decision = _lineGate.evaluate(
@@ -2962,27 +3064,63 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
                 isFinal: update.asr.isFinal,
               );
         if (arm != null && arm.armed) {
+          final target = math.min(
+            arm.line,
+            _anchor +
+                _leapCap(update.align.spanLength, update.align.confidence),
+          );
           AppLog.instance.event('voice', 'early_arm', {
             'from': _anchor,
-            'to': arm.line,
+            'to': target,
             'confidence': _round(update.align.confidence),
           });
-          _advanceTo(arm.line, 0);
+          _advanceTo(
+            target,
+            0,
+            channel: 'early_arm',
+            confidence: update.align.confidence,
+            spanLength: update.align.spanLength,
+          );
         }
         return;
       }
       _advanceTo(
         decision.line,
         decision.line == alignLine ? alignChar : 0,
+        channel: 'gate',
+        confidence: update.align.confidence,
+        spanLength: update.align.spanLength,
       );
       return;
     }
 
     // 平滑模式：每次更新都连续逼近对齐位置（含段内字符），但只向前。
+    // 必须过档位弱命中阈值并受跨行上限约束：置信度为 0 的结果不得推进
+    // （P1-4，旧实现只要 `align.matched` 就直接推进）。
+    if (update.align.confidence <
+        MatchProfile.of(_settings.matchTolerance).weakConfidence) {
+      return;
+    }
     if (alignLine > _anchor) {
-      _advanceTo(alignLine, alignChar);
+      final target = math.min(
+        alignLine,
+        _anchor + _leapCap(update.align.spanLength, update.align.confidence),
+      );
+      _advanceTo(
+        target,
+        target == alignLine ? alignChar : 0,
+        channel: 'smooth',
+        confidence: update.align.confidence,
+        spanLength: update.align.spanLength,
+      );
     } else if (alignLine == _anchor && alignChar > _anchorChar) {
-      _advanceTo(_anchor, alignChar);
+      _advanceTo(
+        _anchor,
+        alignChar,
+        channel: 'smooth',
+        confidence: update.align.confidence,
+        spanLength: update.align.spanLength,
+      );
     }
   }
 
