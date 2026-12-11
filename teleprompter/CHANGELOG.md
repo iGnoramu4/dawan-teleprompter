@@ -4,7 +4,7 @@
 
 ## [0.28.4] - 2026-12-11
 
-> 已出 Android release 包，使用 **Android Debug 证书**签名（经明确决策，见 `docs/releases/0.28.4.md` 的「签名说明」）。产物归档在 `dist/`（未入 Git），SHA256 `3838b9c3…bdb015`。
+> 已出 Android release 包，使用**正式 release 密钥**签名（证书指纹 `30:F2:76…05:FA`，见 `docs/releases/0.28.4.md` 的「签名说明」）。产物归档在 `dist/`（未入 Git），SHA256 `43271176…c2cdd0c`。此前以 Android Debug 签名的 interim 包因设备上无法安装已废弃删除。
 
 ## [Unreleased]
 

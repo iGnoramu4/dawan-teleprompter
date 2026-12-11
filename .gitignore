@@ -45,6 +45,7 @@ teleprompter/assets/branding/proposals/
 **/.env.*
 
 # 签名与凭据（绝不入库）
+/key/
 **/*.jks
 **/*.keystore
 **/*.p12
